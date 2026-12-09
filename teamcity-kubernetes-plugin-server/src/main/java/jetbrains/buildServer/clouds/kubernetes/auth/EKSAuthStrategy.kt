@@ -29,6 +29,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.util.*
+import java.util.concurrent.TimeUnit
 
 class EKSAuthStrategy(myTimeService: TimeService, private val projectManager: ProjectManager) : RefreshableStrategy<EKSData>(myTimeService) {
 
@@ -39,7 +40,7 @@ class EKSAuthStrategy(myTimeService: TimeService, private val projectManager: Pr
             .credentialsProvider(credentials)
             .build()
 
-        val token = generateToken(dataHolder.clusterName, Date(), tokenService, credentials, "https", "sts.eu-west-1.amazonaws.com")
+        val token = generateToken(dataHolder.clusterName, tokenService, credentials, "https", "sts.eu-west-1.amazonaws.com")
         return Pair(token, 60 * 15) // expire time = 15 minutes
     }
 
@@ -80,7 +81,6 @@ class EKSAuthStrategy(myTimeService: TimeService, private val projectManager: Pr
     @Throws(URISyntaxException::class)
     private fun generateToken(
         clusterName: String,
-        expirationDate: Date,
         awsSecurityTokenServiceClient: StsClient,
         credentialsProvider: AwsCredentialsProvider,
         scheme: String,
@@ -97,12 +97,19 @@ class EKSAuthStrategy(myTimeService: TimeService, private val projectManager: Pr
                 .appendRawQueryParameter("Version", "2011-06-15")
                 .build();
 
+            //TW-99967 The signing time is taken after the credentials are resolved, so that the IMDS and STS calls do not age X-Amz-Date.
+            //The expiration is counted from the same instant. Counted from an earlier reading it can precede the signing time,
+            //and EKS answers 401 to the negative X-Amz-Expires this gives. The default of 60 seconds is what `aws eks get-token` sends;
+            //it is not the token lifetime, EKS accepts a token for 15 minutes after X-Amz-Date
+            val awsCredentials = credentialsProvider.resolveCredentials()
+            val signingTime = Instant.now()
+
             val presignerParams = Aws4PresignerParams.builder()
-                .awsCredentials(credentialsProvider.resolveCredentials())
+                .awsCredentials(awsCredentials)
                 .signingRegion(Region.EU_WEST_1)
                 .signingName("sts")
-                .signingClockOverride(Clock.fixed(Instant.now(), ZoneId.of("UTC")))
-                .expirationTime(expirationDate.toInstant())
+                .signingClockOverride(Clock.fixed(signingTime, ZoneId.of("UTC")))
+                .expirationTime(signingTime.plusMillis(getPresignedUrlExpirationMillis()))
                 .build();
 
             val signedRequest = Aws4Signer.create().presign(requestToSign, presignerParams)
@@ -168,6 +175,8 @@ class EKSAuthStrategy(myTimeService: TimeService, private val projectManager: Pr
 
     private fun isInstanceProfileEnabled() = TeamCityProperties.getBoolean(ENABLE_LOCAL_AWS_ACCOUNT)
 
+    private fun getPresignedUrlExpirationMillis() = TeamCityProperties.getIntervalMilliseconds(PRESIGNED_URL_EXPIRATION, TimeUnit.SECONDS.toMillis(60))
+
     private fun isEksLocalAvailable(projectId: String): Boolean {
         if (isInstanceProfileEnabled()) {
             return true
@@ -193,6 +202,7 @@ class EKSAuthStrategy(myTimeService: TimeService, private val projectManager: Pr
 
     companion object {
         const val ENABLE_LOCAL_AWS_ACCOUNT = "teamcity.kubernetes.localAwsAccount.enable"
+        const val PRESIGNED_URL_EXPIRATION = "teamcity.kubernetes.eks.presignedUrlExpiration"
         const val INSTANCE_PROFILE_DISABLED_MESSAGE = "Using the server instance profile for Amazon EKS is disabled on this server."
     }
 }
