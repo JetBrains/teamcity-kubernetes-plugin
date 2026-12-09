@@ -29,6 +29,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.util.*
+import java.util.concurrent.TimeUnit
 
 class EKSAuthStrategy(myTimeService: TimeService, private val projectManager: ProjectManager) : RefreshableStrategy<EKSData>(myTimeService) {
 
@@ -98,8 +99,8 @@ class EKSAuthStrategy(myTimeService: TimeService, private val projectManager: Pr
 
             //TW-99967 The signing time is taken after the credentials are resolved, so that the IMDS and STS calls do not age X-Amz-Date.
             //The expiration is counted from the same instant. Counted from an earlier reading it can precede the signing time,
-            //and EKS answers 401 to the negative X-Amz-Expires this gives. The 60 seconds are what `aws eks get-token` sends;
-            //they are not the token lifetime, EKS accepts a token for 15 minutes after X-Amz-Date
+            //and EKS answers 401 to the negative X-Amz-Expires this gives. The default of 60 seconds is what `aws eks get-token` sends;
+            //it is not the token lifetime, EKS accepts a token for 15 minutes after X-Amz-Date
             val awsCredentials = credentialsProvider.resolveCredentials()
             val signingTime = Instant.now()
 
@@ -108,7 +109,7 @@ class EKSAuthStrategy(myTimeService: TimeService, private val projectManager: Pr
                 .signingRegion(Region.EU_WEST_1)
                 .signingName("sts")
                 .signingClockOverride(Clock.fixed(signingTime, ZoneId.of("UTC")))
-                .expirationTime(signingTime.plusSeconds(60))
+                .expirationTime(signingTime.plusMillis(getPresignedUrlExpirationMillis()))
                 .build();
 
             val signedRequest = Aws4Signer.create().presign(requestToSign, presignerParams)
@@ -164,6 +165,8 @@ class EKSAuthStrategy(myTimeService: TimeService, private val projectManager: Pr
         mv.put(EKS_USE_INSTANCE_PROFILE_ENABLED, isEksLocalAvailable(projectId))
     }
 
+    private fun getPresignedUrlExpirationMillis() = TeamCityProperties.getIntervalMilliseconds(PRESIGNED_URL_EXPIRATION, TimeUnit.SECONDS.toMillis(60))
+
     private fun isEksLocalAvailable(projectId: String): Boolean {
         if (TeamCityProperties.getBoolean(EKSAuthStrategy.ENABLE_LOCAL_AWS_ACCOUNT)) {
             return true
@@ -188,6 +191,7 @@ class EKSAuthStrategy(myTimeService: TimeService, private val projectManager: Pr
 
     companion object {
         const val ENABLE_LOCAL_AWS_ACCOUNT = "teamcity.kubernetes.localAwsAccount.enable"
+        const val PRESIGNED_URL_EXPIRATION = "teamcity.kubernetes.eks.presignedUrlExpiration"
     }
 }
 

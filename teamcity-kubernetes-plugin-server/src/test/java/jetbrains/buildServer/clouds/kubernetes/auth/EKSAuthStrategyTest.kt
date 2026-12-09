@@ -73,6 +73,16 @@ class EKSAuthStrategyTest : BaseServerTestCase() {
         then(presignedUrlParameters(token)).containsEntry("X-Amz-Expires", "60")
     }
 
+    @Test
+    @TestFor(issues = ["TW-99967"])
+    fun testGeneratedTokenExpirationIsTakenFromInternalProperty() {
+        setInternalProperty("${EKSAuthStrategy.PRESIGNED_URL_EXPIRATION}.seconds", "0")
+
+        val token = strategy.apply(ConfigBuilder(), ParametersKubeApiConnection(accessKeysParameters())).oauthToken
+
+        then(presignedUrlParameters(token)).containsEntry("X-Amz-Expires", "0")
+    }
+
     private fun isLocalEksAvailable(): Boolean {
         val map = mutableMapOf<String, Any>()
         strategy.fillAdditionalSettings(map, myProject.projectId, true)
