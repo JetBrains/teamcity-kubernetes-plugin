@@ -17,6 +17,8 @@ import org.testng.Assert
 import org.testng.annotations.AfterMethod
 import org.testng.annotations.BeforeMethod
 import org.testng.annotations.Test
+import java.net.URI
+import java.util.Base64
 import java.util.concurrent.TimeUnit
 
 class EKSAuthStrategyTest : BaseServerTestCase() {
@@ -106,6 +108,27 @@ class EKSAuthStrategyTest : BaseServerTestCase() {
     }
 
     @Test
+    @TestFor(issues = ["TW-99967"])
+    fun testGeneratedTokenExpirationIsCountedFromSigningTime() {
+        // no token is cached, so one is generated. With access keys it is signed locally, AWS is not called
+        val token = strategy.apply(ConfigBuilder(), ParametersKubeApiConnection(accessKeysParameters())).oauthToken
+
+        then(token).startsWith(TOKEN_PREFIX)
+        // 60 is what `aws eks get-token` sends. An expiration taken before the signing time gives 0 or less, and EKS answers 401 to a negative value
+        then(presignedUrlParameters(token)).containsEntry("X-Amz-Expires", "60")
+    }
+
+    @Test
+    @TestFor(issues = ["TW-99967"])
+    fun testGeneratedTokenExpirationIsTakenFromInternalProperty() {
+        setInternalProperty("${EKSAuthStrategy.PRESIGNED_URL_EXPIRATION}.seconds", "0")
+
+        val token = strategy.apply(ConfigBuilder(), ParametersKubeApiConnection(accessKeysParameters())).oauthToken
+
+        then(presignedUrlParameters(token)).containsEntry("X-Amz-Expires", "0")
+    }
+
+    @Test
     fun testSavingInstanceProfileIsRejectedWhenDisabled() {
         val invalidProperties = profilePropertiesProcessor().process(instanceProfileParameters())
 
@@ -139,6 +162,14 @@ class EKSAuthStrategyTest : BaseServerTestCase() {
         RefreshableStrategy.CACHED_TOKENS[key] = Pair.create(TOKEN, timeService.now() + TimeUnit.MINUTES.toMillis(10))
     }
 
+    /**
+     * The token is the pre-signed STS GetCallerIdentity URL, base64url-encoded behind a fixed prefix
+     */
+    private fun presignedUrlParameters(token: String): Map<String, String> {
+        val presignedUrl = Base64.getUrlDecoder().decode(token.removePrefix(TOKEN_PREFIX)).decodeToString()
+        return URI(presignedUrl).rawQuery.split("&").associate { it.substringBefore("=") to it.substringAfter("=") }
+    }
+
     private fun profilePropertiesProcessor() =
         KubeProfilePropertiesProcessor(KubeAuthStrategyProviderImpl(timeService, myProjectManager))
 
@@ -158,6 +189,7 @@ class EKSAuthStrategyTest : BaseServerTestCase() {
     )
 
     companion object {
+        private const val TOKEN_PREFIX = "k8s-aws-v1."
         private const val TOKEN = "k8s-aws-v1.cached"
         private const val CLUSTER_NAME = "test-cluster"
         private const val ACCESS_ID = "test-access-id"
