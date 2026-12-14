@@ -21,3 +21,33 @@ ul.chooser {
     margin: 0;
     padding: 0;
 }
+
+/* Keep footer styles local for older TeamCity servers. */
+#KubeImageDialog .popupSaveButtonsBlock,
+#KubeDeleteImageDialog .popupSaveButtonsBlock {
+  height: auto;
+  min-height: 32px;
+  white-space: normal;
+}
+
+#KubeImageDialog .popupSaveButtonsBlock > .dialogActions,
+#KubeDeleteImageDialog .popupSaveButtonsBlock > .dialogActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ring-unit, 8px);
+  margin-inline-start: auto;
+}
+
+#KubeImageDialog .popupSaveButtonsBlock > .dialogActions .btn,
+#KubeDeleteImageDialog .popupSaveButtonsBlock > .dialogActions .btn {
+  flex-shrink: 0;
+  margin: 0;
+}
+
+#KubeImageDialog .popupSaveButtonsBlock > .dialogActions .progressRing,
+#KubeDeleteImageDialog .popupSaveButtonsBlock > .dialogActions .progressRing {
+  float: none;
+  margin-inline: 0;
+}

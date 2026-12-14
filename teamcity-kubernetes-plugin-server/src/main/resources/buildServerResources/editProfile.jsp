@@ -197,8 +197,10 @@
     <admin:highlightChangedFields containerId="KubeImageDialog"/>
 
     <div class="popupSaveButtonsBlock">
-        <forms:submit label="Add" type="button" id="kubeAddImageButton"/>
+      <div class="dialogActions">
         <forms:button title="Cancel" id="kubeCancelAddImageButton">Cancel</forms:button>
+        <forms:submit label="Add" type="button" id="kubeAddImageButton"/>
+      </div>
     </div>
 </bs:dialog>
 
@@ -208,8 +210,10 @@
     <div id="kubeDeleteImageDialogBody"></div>
 
     <div class="popupSaveButtonsBlock">
-        <forms:submit label="Delete" type="button" id="kubeDeleteImageButton"/>
+      <div class="dialogActions">
         <forms:button title="Cancel" id="kubeCancelDeleteImageButton">Cancel</forms:button>
+        <forms:submit label="Delete" type="button" id="kubeDeleteImageButton"/>
+      </div>
     </div>
 </bs:dialog>
 
